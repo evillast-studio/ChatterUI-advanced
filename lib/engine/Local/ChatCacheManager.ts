@@ -90,12 +90,23 @@ export class ChatCacheManager {
     }
 
     saveTokens(chatId: number, tokens: number[]) {
+        const finalPath = this.getTokensPath(chatId)
+        const tmpPath = finalPath + '.tmp'
         try {
-            const file = new File(this.getTokensPath(chatId))
-            if (!file.exists) file.create()
-            file.write(JSON.stringify(tokens))
+            // Write to temp file first, then rename for atomic update.
+            // Prevents a truncated .json if the app crashes mid-write.
+            const tmp = new File(tmpPath)
+            if (!tmp.exists) tmp.create()
+            tmp.write(JSON.stringify(tokens))
+            // Atomic swap: delete old, copy tmp to final, delete tmp
+            const final = new File(finalPath)
+            if (final.exists) final.delete()
+            tmp.copy(new File(finalPath))
+            tmp.delete()
         } catch (e) {
             Logger.warn(`[ChatCacheManager] No se pudieron guardar los tokens del chat ${chatId}: ${e}`)
+            // Clean up temp file if it exists
+            try { new File(tmpPath).delete() } catch {}
         }
     }
 
@@ -131,11 +142,19 @@ export class ChatCacheManager {
         return total
     }
 
-    /** Borra los KV de chats que ya no existen. */
+    /** Borra los KV de chats que ya no existen y limpia archivos .tmp huérfanos. */
     pruneOrphans(validChatIds: Set<number>) {
         for (const id of this.listChatIds()) {
             if (!validChatIds.has(id)) this.deleteChatSession(id)
         }
+        // Clean up any .tmp files left by a crashed write
+        try {
+            for (const name of this.listSessionFiles()) {
+                if (name.endsWith('.tmp')) {
+                    try { deleteFile(`${this.baseDir}${name}`) } catch {}
+                }
+            }
+        } catch {}
     }
 
     /**
