@@ -253,6 +253,16 @@ const FormattingManager = () => {
         />
     )
 
+    if (!currentInstruct) {
+        return (
+            <SafeAreaView edges={['bottom']} style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: color.text._400 }}>
+                    {t('formatting.loadError') ?? 'Could not load this formatting preset.'}
+                </Text>
+            </SafeAreaView>
+        )
+    }
+
     return (
         <SafeAreaView
             edges={['bottom']}
