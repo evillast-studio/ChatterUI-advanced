@@ -17,7 +17,7 @@ import { APIBuilderParams, buildAndSendRequest } from './API/APIBuilder'
 import { APIConfiguration, APIValues } from './API/APIBuilder.types'
 import { APIManager } from './API/APIManagerState'
 import { getDataSources } from './DataSources'
-import { localInference } from './LocalInference'
+import { localInference, setGenerateResponseCallback } from './LocalInference'
 import { Tokenizer } from './Tokenizer'
 
 export async function regenerateResponse(swipe: ChatSwipe, regenCache: boolean = true) {
@@ -76,6 +76,10 @@ export async function generateResponse(swipeId: number) {
         await BackgroundService.start(chatInferenceStream, completionTaskOptions)
     }
 }
+
+// Permite que LocalInference.ts dispare una re-generación tras una búsqueda web
+// sin crear un import circular.
+setGenerateResponseCallback(generateResponse)
 // TODO: Use this
 /*
 const useGenerateResponse = () => {

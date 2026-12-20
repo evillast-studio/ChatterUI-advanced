@@ -22,6 +22,16 @@ import {
 import { Llama, LlamaConfig } from './Local/LlamaLocal'
 import { chatCacheManager } from './Local/ChatCacheManager'
 import { KV } from './Local/Model'
+import {
+    braveSearch,
+    buildWebSearchSystemPrefix,
+    extractSearchQuery,
+    formatSearchResultsForModel,
+    formatSearchResultsRaw,
+    WEB_SEARCH_API_KEY,
+    WEB_SEARCH_MAX_RESULTS_KEY,
+    WEB_SEARCH_DEFAULT_MAX_RESULTS,
+} from './WebSearch'
 
 export const localSamplerData: APISampler[] = [
     { externalName: 'n_predict', samplerID: SamplerID.GENERATED_LENGTH },
@@ -243,6 +253,15 @@ const isChatKVEnabled = () => mmkv.getBoolean(AppSettings.SaveLocalKV) ?? true
 /** Guardado de KV en curso: la siguiente generación espera a que termine. */
 let kvSavePromise: Promise<void> = Promise.resolve()
 
+/**
+ * Inyectado por Inference.ts al cargar el módulo (evita import circular,
+ * ya que Inference.ts importa localInference desde este archivo).
+ */
+let generateResponseCallback: ((swipeId: number) => Promise<void>) | undefined
+export const setGenerateResponseCallback = (fn: (swipeId: number) => Promise<void>) => {
+    generateResponseCallback = fn
+}
+
 const commonPrefixLength = (a: number[], b: number[]) => {
     const limit = Math.min(a.length, b.length)
     let i = 0
@@ -361,6 +380,17 @@ const runLocalCompletion = async (
                 .getState()
                 .saveKVForChat(chatId, payload.prompt, payload.media_paths ?? [])
                 .catch((e) => Logger.error(`[KV] No se pudo guardar el chat ${chatId}: ${e}`))
+        }
+
+        // Web Search: si el toggle está activo y el modelo pidió una búsqueda,
+        // ejecutarla y disparar una re-generación con los resultados inyectados.
+        if (mmkv.getBoolean(AppSettings.WebSearchEnabled)) {
+            const query = extractSearchQuery(text)
+            if (query && chatId) {
+                handleWebSearchAndRegenerate(chatId, query).catch((e) =>
+                    Logger.error(`[WebSearch] ${e}`)
+                )
+            }
         }
     }
 
@@ -496,11 +526,16 @@ const obtainFields = async (): Promise<ContextBuilderParams | void> => {
         const instructLength = engineData.context_length
         const length = Math.max(instructLength - samplers.genamt, 0)
 
+        const instruct = instructState.replacedMacros()
+        if (mmkv.getBoolean(AppSettings.WebSearchEnabled)) {
+            instruct.system_prompt = buildWebSearchSystemPrefix() + (instruct.system_prompt ?? '')
+        }
+
         return {
             apiConfig: Object.assign({}, apiConfig),
             apiValues: Object.assign({}, apiValues),
 
-            instruct: instructState.replacedMacros(),
+            instruct,
             character: Object.assign({}, characterCard),
             user: Object.assign({}, userCard),
             messages: [...messages],
@@ -531,5 +566,37 @@ const obtainFields = async (): Promise<ContextBuilderParams | void> => {
         }
     } catch (e) {
         Logger.errorToast(t('generation.errors.failedToOrchestrateRequestBuild'), e)
+    }
+}
+
+/**
+ * Ejecuta la búsqueda web, inserta un mensaje de sistema con los resultados,
+ * y dispara una nueva generación para que el modelo organice la información.
+ */
+const handleWebSearchAndRegenerate = async (chatId: number, query: string) => {
+    const apiKey = mmkv.getString(WEB_SEARCH_API_KEY) ?? ''
+    const maxResults = mmkv.getNumber(WEB_SEARCH_MAX_RESULTS_KEY) || WEB_SEARCH_DEFAULT_MAX_RESULTS
+
+    Logger.info(`[WebSearch] Buscando: "${query}" (max ${maxResults} resultados)`)
+
+    const results = await braveSearch(query, apiKey, maxResults)
+    const rawText = formatSearchResultsRaw(query, results)
+    const formattedForModel = formatSearchResultsForModel(query, results)
+
+    // Guardar la info cruda en MMKV para que el botón "Ver información cruda" la lea
+    mmkv.set(`websearch-raw-${chatId}`, rawText)
+
+    const userName = Characters.useUserStore.getState().card?.name ?? 'User'
+
+    // Insertar como mensaje de sistema (aparece como mensaje del usuario con los
+    // resultados para que el modelo los procese en su siguiente turno).
+    await Chats.db.mutate.createEntry(chatId, userName, true, formattedForModel)
+
+    const charName = Characters.useCharacterStore.getState().card?.name ?? 'Assistant'
+    const result = await Chats.db.mutate.createEntry(chatId, charName, false, '')
+    const swipeId = result?.swipes?.[0]?.id
+    if (swipeId && generateResponseCallback) {
+        // Reutiliza el mismo flujo de generación normal (inyectado desde Inference.ts).
+        await generateResponseCallback(swipeId)
     }
 }
