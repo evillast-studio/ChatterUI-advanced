@@ -145,6 +145,7 @@ export enum AppSettings {
     KeepAwake = 'settings-keep-awake',
     DisableLogs = 'settings-disable-logs',
     CachePrompt = 'settings-cache-prompt',
+    WebSearchEnabled = 'settings-web-search-enabled',
 }
 
 /**
@@ -184,6 +185,7 @@ export const AppSettingsDefault: Record<AppSettings, boolean> = {
     [AppSettings.KeepAwake]: true,
     [AppSettings.DisableLogs]: true,
     [AppSettings.CachePrompt]: true,
+    [AppSettings.WebSearchEnabled]: false,
 }
 
 export const CLAUDE_VERSION = '2023-06-01'
