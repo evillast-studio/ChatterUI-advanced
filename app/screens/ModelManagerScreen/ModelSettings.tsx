@@ -2,7 +2,7 @@ import { useFocusEffect } from 'expo-router'
 import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { BackHandler, Text, TextInput, View } from 'react-native'
-import { useMMKVBoolean, useMMKVNumber } from 'react-native-mmkv'
+import { useMMKVBoolean, useMMKVNumber, useMMKVString } from 'react-native-mmkv'
 import Animated, { Easing, SlideInRight, SlideOutRight } from 'react-native-reanimated'
 import { useShallow } from 'zustand/react/shallow'
 
@@ -11,6 +11,14 @@ import HorizontalSelector from '@components/input/HorizontalSelector'
 import ThemedSlider from '@components/input/ThemedSlider'
 import ThemedSwitch from '@components/input/ThemedSwitch'
 import SectionTitle from '@components/text/SectionTitle'
+import ThemedTextInput from '@components/input/ThemedTextInput'
+import SearchRawSheet from '@components/views/SearchRawSheet'
+import { useBottomSheetRef } from '@components/views/BottomSheet'
+import {
+    WEB_SEARCH_API_KEY,
+    WEB_SEARCH_MAX_RESULTS_KEY,
+    WEB_SEARCH_DEFAULT_MAX_RESULTS,
+} from '@lib/engine/WebSearch'
 import Alert from '@components/views/Alert'
 import { AppSettings, Global } from '@lib/constants/GlobalValues'
 import { Llama } from '@lib/engine/Local/LlamaLocal'
@@ -83,6 +91,12 @@ const ModelSettings: React.FC<ModelSettingsProp> = ({ modelImporting, modelLoadi
         settingKey(AppSettings?.CachePrompt, 'settings-cache-prompt')
     )
     const [threadCount] = useMMKVNumber(settingKey(Global?.CPUThreads, 'constants-cpu-threads'))
+    const [webSearchEnabled, setWebSearchEnabled] = useMMKVBoolean(
+        settingKey(AppSettings?.WebSearchEnabled, 'settings-web-search-enabled')
+    )
+    const [webSearchApiKey, setWebSearchApiKey] = useMMKVString(WEB_SEARCH_API_KEY)
+    const [webSearchMaxResults, setWebSearchMaxResults] = useMMKVNumber(WEB_SEARCH_MAX_RESULTS_KEY)
+    const searchRawSheetRef = useBottomSheetRef()
 
     const [kvSize, setKVSize] = useState(0)
     const [newProfileName, setNewProfileName] = useState('')
@@ -523,6 +537,44 @@ const ModelSettings: React.FC<ModelSettingsProp> = ({ modelImporting, modelLoadi
                     onPress={handleDeleteKV}
                     variant={kvSize === 0 ? 'disabled' : 'critical'}
                 />
+            )}
+
+            <SectionTitle>Web Search</SectionTitle>
+            <ThemedSwitch
+                label="Enable Web Search"
+                value={webSearchEnabled ?? false}
+                onChangeValue={setWebSearchEnabled}
+                description={
+                    webSearchEnabled
+                        ? ''
+                        : 'El modelo puede buscar en la web (Brave Search) cuando no sepa algo.'
+                }
+            />
+            {webSearchEnabled && (
+                <>
+                    <ThemedTextInput
+                        label="Brave Search API Key"
+                        value={webSearchApiKey ?? ''}
+                        onChangeText={setWebSearchApiKey}
+                        placeholder="Pega tu API key de Brave Search"
+                        secureTextEntry
+                    />
+                    <ThemedSlider
+                        label="Max Resultados por Búsqueda"
+                        value={webSearchMaxResults ?? WEB_SEARCH_DEFAULT_MAX_RESULTS}
+                        onValueChange={setWebSearchMaxResults}
+                        min={1}
+                        max={6}
+                        step={1}
+                    />
+                    <ThemedButton
+                        buttonStyle={{ marginTop: 8 }}
+                        label="Ver información cruda de la última búsqueda"
+                        onPress={() => searchRawSheetRef.current?.open()}
+                        variant="secondary"
+                    />
+                    <SearchRawSheet ref={searchRawSheetRef} />
+                </>
             )}
         </Animated.ScrollView>
     )
