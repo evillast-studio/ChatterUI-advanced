@@ -218,8 +218,6 @@ const FormattingManager = () => {
 
     useAutosave({ data: currentInstruct, onSave: () => handleSaveInstruct(false), interval: 1000 })
 
-    if (!currentInstruct) return
-
     const handleUpdateInstructText = (key: KeysOfType<InstructType, string>, value: string) => {
         setCurrentInstruct({ ...currentInstruct, [key]: value })
     }
