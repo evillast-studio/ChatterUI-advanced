@@ -1,5 +1,5 @@
 import { useLiveQuery } from 'drizzle-orm/expo-sqlite'
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Text, View } from 'react-native'
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
@@ -250,6 +250,10 @@ const FormattingManager = () => {
             }}
         />
     )
+
+    useEffect(() => {
+        if (!currentInstruct && data.length > 0) loadInstruct(data[0].id)
+    }, [currentInstruct, data, loadInstruct])
 
     if (!currentInstruct) {
         return (
